@@ -1,17 +1,11 @@
 from django.db import models
-
-# Create your models here.
-
-from django.db import models
-
 from media.mixins import BorrowableMixin, DownloadableMixin
-
 
 class MediaItem(models.Model):
     title = models.CharField(max_length=200)
     creator = models.CharField(max_length=100)
     publication_date = models.DateField()
-    _internal_id = models.CharField(max_length=50, blank=True)  # инкапсуляция
+    _internal_id = models.CharField(max_length=50, blank=True)
 
     class Meta:
         abstract = True
@@ -21,8 +15,6 @@ class MediaItem(models.Model):
 
     def _generate_internal_id(self):
         return f"MEDIA_{self.title[:5].upper()}"
-
-
 
 class Book(BorrowableMixin, MediaItem):
     isbn = models.CharField(max_length=20)
@@ -40,11 +32,12 @@ class Book(BorrowableMixin, MediaItem):
         return "book"
 
 class Movie(DownloadableMixin, MediaItem):
-    duration = models.IntegerField()
+    duration = models.IntegerField(help_text="Длительность в минутах")
     format = models.CharField(max_length=10)
+    director = models.CharField(max_length=100)
 
-    def get_description(self):  # полиморфизм
-        return f"Фильм '{self.title}' режиссера {self.creator}, {self.duration} мин."
+    def get_description(self):
+        return f"Фильм '{self.title}' режиссера {self.director}, {self.duration} мин."
 
     def play_trailer(self):
         return f"Воспроизведение трейлера фильма '{self.title}'"

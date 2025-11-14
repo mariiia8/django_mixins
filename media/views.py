@@ -1,10 +1,9 @@
-# views.py
 from django.http import JsonResponse
 from django.shortcuts import render, redirect
 from django.views.generic import ListView, DetailView, TemplateView
 
 from .forms import MediaForm
-from .models import Book, AudioBook
+from .models import Book, AudioBook, Movie
 from .services import MediaFactory
 
 
@@ -15,13 +14,16 @@ class MediaListView(ListView):
     def get_queryset(self):
         books = list(Book.objects.all())
         audiobooks = list(AudioBook.objects.all())
-        return books + audiobooks
+        movies = list(Movie.objects.all())
+        return books + audiobooks + movies
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        # Группируем по типам для отображения
+
         context['books'] = Book.objects.all()
         context['audiobooks'] = AudioBook.objects.all()
+        context['movies'] = Movie.objects.all()
+
         return context
 
 
@@ -31,7 +33,6 @@ class MediaDetailView(DetailView):
 
     def get_object(self):
         pk = self.kwargs.get('pk')
-        # Используем фабрику для определения типа медиа
         for media_type in MediaFactory.get_all_media_types():
             media_class = MediaFactory.get_media_class(media_type)
             try:
@@ -44,7 +45,6 @@ class MediaDetailView(DetailView):
         context = super().get_context_data(**kwargs)
         media_item = self.object
 
-        # Определяем доступные действия на основе типа объекта и миксинов
         context['available_actions'] = self.get_available_actions(media_item)
         context['media_type'] = self.get_media_type(media_item)
 
@@ -53,19 +53,22 @@ class MediaDetailView(DetailView):
     def get_available_actions(self, media_item):
         actions = []
 
-        # Базовые действия
+        # Базовое действие
         actions.append(('describe', 'Описание', 'btn-primary'))
 
-        # Действия в зависимости от типа и миксинов
+        # Книга
         if hasattr(media_item, 'read_sample'):
             actions.append(('read', 'Читать отрывок', 'btn-info'))
 
+        # Видео
         if hasattr(media_item, 'play_trailer'):
             actions.append(('play_trailer', 'Смотреть трейлер', 'btn-warning'))
 
+        # Аренда (книги + аудиокниги)
         if hasattr(media_item, 'borrow') and not media_item.is_borrowed:
             actions.append(('borrow', 'Взять в аренду', 'btn-success'))
 
+        # Скачать (аудиокниги + фильмы)
         if hasattr(media_item, 'download'):
             actions.append(('download', 'Скачать', 'btn-secondary'))
 
@@ -76,6 +79,8 @@ class MediaDetailView(DetailView):
             return 'book'
         elif isinstance(media_item, AudioBook):
             return 'audiobook'
+        elif isinstance(media_item, Movie):
+            return 'movie'
         return 'unknown'
 
 
@@ -89,19 +94,18 @@ class MediaCreateView(TemplateView):
     def post(self, request, *args, **kwargs):
         form = MediaForm(request.POST)
         if form.is_valid():
-            # Используем фабрику через форму
             form.save()
             return redirect('media_library:media_list')
         return render(request, self.template_name, {'form': form})
 
 
 def media_action(request, media_type, item_id):
-    # Используем фабрику для получения класса медиа
+
     media_class = MediaFactory.get_media_class(media_type)
     if not media_class:
         return JsonResponse({'error': 'Неизвестный тип медиа'}, status=400)
 
-    # Диспетчеризация через словарь
+    # Диспетчер действий
     action_handlers = {
         'book': {
             'describe': lambda obj: obj.get_description(),
@@ -114,18 +118,21 @@ def media_action(request, media_type, item_id):
             'download': lambda obj: obj.download(),
             'borrow': lambda obj: obj.borrow(request.user.username if request.user.is_authenticated else 'Гость'),
             'play_trailer': lambda obj: "Аудиокниги не имеют трейлеров",
-        }
+        },
+        'movie': {
+            'describe': lambda obj: obj.get_description(),
+            'play_trailer': lambda obj: obj.play_trailer(),
+            'download': lambda obj: obj.download(),
+        },
     }
 
     action = request.POST.get('action', 'describe')
 
-    # Получаем обработчик действия
     handler_dict = action_handlers.get(media_type, {})
     handler = handler_dict.get(action)
     if not handler:
         return JsonResponse({'error': 'Неизвестное действие'}, status=400)
 
-    # Получаем объект и выполняем действие
     try:
         item = media_class.objects.get(id=item_id)
         result = handler(item)
@@ -140,7 +147,6 @@ def media_action(request, media_type, item_id):
 
 
 def borrow_media(request, pk):
-    # Используем фабрику для поиска объекта
     for media_type in MediaFactory.get_all_media_types():
         media_class = MediaFactory.get_media_class(media_type)
         try:
@@ -155,7 +161,6 @@ def borrow_media(request, pk):
 
 
 def download_media(request, pk):
-
     for media_type in MediaFactory.get_all_media_types():
         media_class = MediaFactory.get_media_class(media_type)
         try:
